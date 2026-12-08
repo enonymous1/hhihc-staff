@@ -14,4 +14,4 @@ def test_version_matches_pyproject():
     )
     match = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE)
     assert match
-    assert hhihc_staff.__version__ == match.group(1) == "0.1.0"
+    assert hhihc_staff.__version__ == match.group(1) == "0.1.1"

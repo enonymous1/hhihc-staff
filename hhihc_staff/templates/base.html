@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Unofficial High Hopes In-Home Care staff concept demo with fictional data.">
 <title>{% block title %}High Hopes Staff (concept demo){% endblock %}</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}" type="image/png">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}">
 <script>
   /* Theme mode (light/dark/auto) stored in hhihc-theme; Auto is
      the default and follows the OS live. Set before CSS loads. */
@@ -85,8 +87,12 @@
   {% if current_user %}
   <aside class="app-sidebar bg-body-secondary shadow">
     <div class="sidebar-brand">
-      <a href="{{ url_for('main.home') }}" class="brand-link">
-        <span class="brand-text fw-light">High Hopes<br><small>Changing Lives Together</small></span>
+      <a href="{{ url_for('main.home') }}" class="brand-link" aria-label="High Hopes In-Home Care - home">
+        {# Logo as used on the live site / hhihc-redesign; replace with
+           the client's brand file in Phase 0. Decorative: link names it. #}
+        <img class="brand-logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="" width="245" height="72">
+        <img class="brand-mark" src="{{ url_for('static', filename='img/favicon.png') }}" alt="" width="58" height="64">
+        <span class="brand-tagline">Changing Lives Together</span>
       </a>
     </div>
     <div class="sidebar-wrapper">

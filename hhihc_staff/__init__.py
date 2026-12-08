@@ -17,7 +17,7 @@ from flask import Flask, session
 from hhihc_staff.config import Settings
 from hhihc_staff.rate_limit import LoginRateLimiter
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 logger = logging.getLogger(__name__)
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hhihc-staff"
-version = "0.1.0"
+version = "0.1.1"
 description = "Unofficial High Hopes In-Home Care staff concept demo: attendance, schedule, mileage, directory, HR, training (Flask + Jinja2, fictional data)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,7 @@ hhihc_staff = [
     "templates/components/*.html",
     "static/*.css",
     "static/*.js",
+    "static/img/*",
     "static/vendor/*",
     "static/vendor/fonts/*",
 ]

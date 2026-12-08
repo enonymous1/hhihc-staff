@@ -5,6 +5,7 @@
 <div class="row justify-content-center">
   <div class="col-md-6">
     {% call card("High Hopes Staff Sign In") %}
+    <p class="text-center"><img class="login-logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="High Hopes In-Home Care" width="245" height="72"></p>
     <p>Unofficial concept demo — sign in with a fictional demo account below. Changing Lives Together.</p>
     <form method="post" action="{{ url_for('auth.login') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

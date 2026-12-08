@@ -50,3 +50,17 @@ def test_adminlte_assets_vendored():
     # still use their CDN, as before, and are not part of the shell.)
     assert "cdn.jsdelivr.net/npm/admin-lte" not in base
     assert "cdn.jsdelivr.net/npm/bootstrap" not in base
+
+
+def test_logo_and_favicon_present(client):
+    login_html = client.get("/login").get_data(as_text=True)
+    assert "img/favicon.png" in login_html
+    assert "img/logo.png" in login_html
+    login(client)
+    home_html = client.get("/").get_data(as_text=True)
+    assert "img/favicon.png" in home_html
+    assert 'class="brand-logo"' in home_html
+    assert 'class="brand-mark"' in home_html
+    static = Path(__file__).resolve().parent.parent / "hhihc_staff" / "static"
+    assert (static / "img" / "logo.png").exists()
+    assert (static / "img" / "favicon.png").exists()

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 - 2026-12-08
+
+- Live-site logo in the sidebar brand area (house mark when the
+  sidebar is collapsed) and on the sign-in card; favicon /
+  apple-touch-icon from the same mark, matching hhihc-redesign.
+
 ## 0.1.0 — 2026-12-08
 
 Initial public concept demo, adapted from workspace-monitor v3.7.19.
