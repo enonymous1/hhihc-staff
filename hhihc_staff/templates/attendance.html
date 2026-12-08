@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{% from "components/cards.html" import card %}
+{% block title %}Attendance — High Hopes Staff{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+{% endblock %}
+{% block content %}
+<h1>Attendance</h1>
+<p>Staff clock-in/out for the concept demo. <strong>Not EVV</strong> and not a substitute for any mandated timekeeping system; locations are generic town/office labels.</p>
+
+{# Clock in/out and the map sit side by side on wide screens
+   (col-lg-6) and stack on narrow ones; with no pins to show
+   the clock card takes the full width. #}
+{# mb-3: the top cards are h-100, which swallows their
+   margin-bottom into the row, so without this the records
+   card below touches the row. #}
+<div class="row mb-3">
+  <div class="{% if markers %}col-lg-6{% endif %}">
+    {% call card("Clock in / out", cls="h-100 d-flex flex-column", body_cls="flex-grow-1 d-flex flex-column justify-content-between gap-3") %}
+{# Rows, top to bottom: Location name, Latitude + Longitude
+   side by side, the address search with Find address and
+   Use my location on its row, the clock-in status, then
+   Clock In / Clock Out last. The body is a flex column
+   (space between, gap floor), so the rows spread down the
+   card's full height — the card is as tall as the map
+   beside it, and the fields used to cluster at the top
+   with dead space below. The card itself is flex-column
+   so the body can grow to fill it; without that, the
+   body's height is its content and there is nothing to
+   spread. The clock-out form lives inside the buttons row
+   (it holds only a hidden input, so it takes no space):
+   as a direct child of the body it would be a zero-height
+   flex item and the gaps would land unevenly around it. #}
+<form id="clockin-form" method="post" action="{{ url_for('attendance.clock_in') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {# Location name first: it is the field people read, and
+     list="known-locations" makes it an editable dropdown —
+     pick a place clocked in at before and its most recent
+     coordinates fill in (script below); typing a new name
+     leaves the coordinates alone. #}
+  <div class="mb-3">
+    <label class="form-label" for="location_name">Location name</label>
+    <input type="text" name="location_name" id="location_name" value="Mobile Capture" list="known-locations" class="form-control">
+    {% if known_locations %}
+    <datalist id="known-locations">
+      {% for loc in known_locations %}
+      <option value="{{ loc.name }}" data-lat="{{ loc.latitude }}" data-lng="{{ loc.longitude }}"></option>
+      {% endfor %}
+    </datalist>
+    {% endif %}
+  </div>
+  <div class="row g-2">
+    <div class="col-6">
+      <label class="form-label" for="latitude">Latitude</label>
+      <input type="number" step="any" name="latitude" id="latitude" required class="form-control">
+    </div>
+    <div class="col-6">
+      <label class="form-label" for="longitude">Longitude</label>
+      <input type="number" step="any" name="longitude" id="longitude" required class="form-control">
+    </div>
+  </div>
+</form>
+{# Address search sits outside both forms on purpose: it
+   must not submit the clock-in form, and its field is not
+   posted. One lookup fills the coordinates and the location
+   name (the typed address); on the frozen demo the lookup
+   has no server, and the script says so instead of failing
+   silently. Find address and Use my location share the
+   search row (small buttons, so all three fit a half-width
+   card — full-size ones wrapped); the input grows to fill
+   what is left. Its flex-basis is 0 on purpose: Bootstrap's
+   form-control is width 100%, and as a flex item that
+   claims the whole line and wraps the buttons below it.
+   On a phone the row wraps: input on top, buttons below. #}
+<div>
+  <div class="d-flex flex-wrap gap-2">
+    <input type="text" id="address-search" placeholder="Search an address…" aria-label="Search an address" class="form-control flex-grow-1" style="min-width: 140px; flex-basis: 0;">
+    <button type="button" id="address-search-btn" class="btn btn-outline-secondary btn-sm">Find address</button>
+    <button type="button" id="use-location" class="btn btn-outline-secondary btn-sm"><i class="bi bi-geo-alt"></i> Use my location</button>
+  </div>
+  <p id="address-search-status" class="text-muted small mt-1 mb-0" aria-live="polite"></p>
+</div>
+{# The status is a heading now, not small grey text: it is
+   the one thing on this card the eye should land on after
+   the fields — green while clocked in, muted while out. #}
+{% if open_shift %}<h3 class="h5 mb-0 text-success">You are currently clocked in.</h3>
+{% else %}<h3 class="h5 mb-0 text-muted">You are not currently clocked in.</h3>{% endif %}
+<div class="d-flex flex-wrap gap-2">
+  <button type="submit" form="clockin-form" class="btn btn-success" {% if open_shift %}disabled{% endif %}><i class="bi bi-box-arrow-in-right"></i> Clock In</button>
+  <button type="submit" form="clockout-form" class="btn btn-danger" {% if not open_shift %}disabled{% endif %}><i class="bi bi-box-arrow-right"></i> Clock Out</button>
+  <form id="clockout-form" method="post" action="{{ url_for('attendance.clock_out') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  </form>
+{# No whitespace between this </div> and {% endcall %}: the
+   body is a space-between flex column, and a trailing
+   whitespace text node becomes a zero-height anonymous
+   flex item that eats one gap's share at the bottom
+   (measured 41px of dead space below the buttons). #}
+</div>{% endcall %}
+  </div>
+  {% if markers %}
+  <div class="col-lg-6">
+    {% call card("Clock-in map", cls="h-100", info_modal="map-key-modal") %}
+<div id="map" style="height: 400px;"></div>
+<script>
+  // The initial view, and the view the reset button restores.
+  var HOME_VIEW = {center: [38.3, -77.8], zoom: 8};
+  var map = L.map('map').setView(HOME_VIEW.center, HOME_VIEW.zoom);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
+  // Home button (top left, under the zoom controls): restores the
+  // initial centre and zoom after the map has been panned or zoomed.
+  var HomeControl = L.Control.extend({
+    options: {position: 'topleft'},
+    onAdd: function (map) {
+      var container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+      var link = L.DomUtil.create('a', '', container);
+      link.href = '#';
+      link.title = 'Reset map view';
+      link.setAttribute('role', 'button');
+      link.innerHTML = '<i class="bi bi-house-fill"></i>';
+      L.DomEvent.disableClickPropagation(container);
+      L.DomEvent.on(link, 'click', function (e) {
+        L.DomEvent.preventDefault(e);
+        map.setView(HOME_VIEW.center, HOME_VIEW.zoom);
+      });
+      return container;
+    }
+  });
+  map.addControl(new HomeControl());
+  // Locate button (top left, under the home button): the map's
+  // own "Use my location" — fills the clock-in latitude and
+  // longitude, pans the map to where you are, and drops a
+  // "You are here" marker (moved, not duplicated, on repeat).
+  function locateMe() {
+    if (!navigator.geolocation) { alert('Geolocation is not supported by this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      document.getElementById('latitude').value = lat;
+      document.getElementById('longitude').value = lon;
+      map.setView([lat, lon], 13);
+      if (window._youMarker) {
+        window._youMarker.setLatLng([lat, lon]);
+      } else {
+        window._youMarker = L.circleMarker([lat, lon], {radius: 8, color: '#0d6efd', weight: 2, fillColor: '#0d6efd', fillOpacity: 0.8}).addTo(map).bindPopup("You are here");
+      }
+      window._youMarker.openPopup();
+    }, function () { alert('Could not get your location.'); });
+  }
+  var LocateControl = L.Control.extend({
+    options: {position: 'topleft'},
+    onAdd: function (map) {
+      var container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+      var link = L.DomUtil.create('a', '', container);
+      link.href = '#';
+      link.title = 'Show my location';
+      link.setAttribute('role', 'button');
+      link.innerHTML = '<i class="bi bi-crosshair"></i>';
+      L.DomEvent.disableClickPropagation(container);
+      L.DomEvent.on(link, 'click', function (e) {
+        L.DomEvent.preventDefault(e);
+        locateMe();
+      });
+      return container;
+    }
+  });
+  map.addControl(new LocateControl());
+  // Real map pins, not dots: a pin-shaped SVG colored per user,
+  // served as a data URI so the freeze stays self-contained.
+  function pinIcon(color) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 36"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 24 12 24s12-15 12-24C24 5.4 18.6 0 12 0z" fill="' + color + '"/><circle cx="12" cy="12" r="5" fill="#fff"/></svg>';
+    return L.icon({iconUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), iconSize: [24, 36], iconAnchor: [12, 36], popupAnchor: [0, -34]});
+  }
+  {% for m in markers %}
+  L.marker([{{ m.lat }}, {{ m.lon }}], {icon: pinIcon("{{ m.color }}")}).addTo(map).bindPopup("<strong>{{ m.name }}</strong><br>{{ m.email }}<br>{{ m.time }} UTC");
+  {% endfor %}
+</script>
+    {% endcall %}
+  </div>
+  {% endif %}
+</div>
+{# The legend used to sit under the map and made the map card
+   twice as tall as the clock card. It now lives in this modal,
+   opened by the "i" button in the map card's header — the pins
+   themselves are clickable for name, email, and time. #}
+{% if legend %}
+<div class="modal fade" id="map-key-modal" tabindex="-1" aria-labelledby="map-key-modal-label" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="map-key-modal-label">Clock-in map key</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Tap a pin on the map for that clock-in's name, email, and time.</p>
+        <ul class="list-unstyled mb-0">
+          {% for item in legend %}
+          <li><span class="user-dot" style="background-color: {{ item.color }};"></span>{{ item.name }} ({{ item.email }})</li>
+          {% endfor %}
+        </ul>
+        <p class="text-muted mt-2 mb-0">Each user has one pin color. Up to 200 most recent pins shown.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+    {% call card("Attendance records") %}
+{# The four dropdowns auto-apply on change (the same
+   one-line pattern as the header's View-as select) — no
+   Filter click needed for a user, status, sort, or page
+   size. The Search box does not: typing would reload on
+   every keystroke, so the Filter button stays for search.
+   The frozen Pages copy strips no script here — it has no
+   server, so its own client-side filter (see
+   scripts/freeze.py) listens to the User dropdown instead. #}
+{# id="attendance-filters": the frozen site's in-browser
+   script hooks the form by this id (see scripts/freeze.py). #}
+<form method="get" action="{{ url_for('attendance.attendance') }}" id="attendance-filters" class="row g-2 align-items-end mb-3">
+  <div class="col-md-4">
+    <label class="form-label" for="q">Search</label>
+    <input type="search" name="q" id="q" value="{{ q }}" placeholder="Name, email or location" class="form-control">
+  </div>
+  {% if users %}
+  <div class="col-md-3">
+    <label class="form-label" for="user_email">User</label>
+    <select name="user_email" id="user_email" class="form-select" onchange="this.form.submit()">
+      <option value="">All users</option>
+      {% for u in users %}
+      <option value="{{ u.email }}" {% if user_filter == u.email %}selected{% endif %}>{{ u.full_name }} ({{ u.email }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div class="col-md-2">
+    <label class="form-label" for="status">Status</label>
+    <select name="status" id="status" class="form-select" onchange="this.form.submit()">
+      <option value="all" {% if status == 'all' %}selected{% endif %}>All</option>
+      <option value="open" {% if status == 'open' %}selected{% endif %}>Clocked in</option>
+      <option value="closed" {% if status == 'closed' %}selected{% endif %}>Clocked out</option>
+    </select>
+  </div>
+  <div class="col-md-2">
+    <label class="form-label" for="sort">Sort</label>
+    <select name="sort" id="sort" class="form-select" onchange="this.form.submit()">
+      <option value="newest" {% if sort == 'newest' %}selected{% endif %}>Newest first</option>
+      <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+      <option value="user" {% if sort == 'user' %}selected{% endif %}>User A–Z</option>
+      <option value="location" {% if sort == 'location' %}selected{% endif %}>Location A–Z</option>
+    </select>
+  </div>
+  <div class="col-md-1">
+    <label class="form-label" for="per_page">Show</label>
+    <select name="per_page" id="per_page" class="form-select" onchange="this.form.submit()">
+      {% for size in page_sizes %}
+      <option value="{{ size }}" {% if per_page == size %}selected{% endif %}>{{ size }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-12 d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('attendance.attendance') }}">Clear</a>
+  </div>
+</form>
+{% if rows %}
+{# Not sortable: this table already sorts server-side through
+   the Sort dropdown above, and its day-group headers plus the
+   frozen filter script's own row handling would fight a
+   client-side sorter. #}
+<table class="table table-striped table-hover" data-no-sort>
+  <thead><tr><th>User</th><th>Clock in</th><th>Clock out</th><th>Location</th></tr></thead>
+  {# Chronological sorts group the page's rows under one
+     header per day (weekday, date, and the day's total
+     under the current filters — not just the rows on this
+     page, so a day split across pages repeats its header
+     with the same total). User/location sorts stay flat:
+     the same day would recur under different people. #}
+  {% if groups %}
+  {% for group in groups %}
+  <tbody>
+    <tr class="day-group-header"><th colspan="4" scope="rowgroup">{{ group.label }} — {{ group.count }} record{{ "s" if group.count != 1 else "" }}</th></tr>
+    {% for row in group.rows %}
+    {# data-user-email is for the frozen site's in-browser
+       filter (see scripts/freeze.py); the live app filters
+       server-side and ignores the attribute. #}
+    <tr data-user-email="{{ row.user_email }}"><td><span class="user-dot" style="background-color: {{ user_colors[row.user_email] }};" title="{{ row.user_email }}"></span>{{ row.user_email }}</td><td>{{ row.clock_in_time }}</td><td>{{ row.clock_out_time or '' }}</td><td>{{ row.location_name }}</td></tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+  {% else %}
+  <tbody>
+  {% for row in rows %}
+    <tr data-user-email="{{ row.user_email }}"><td><span class="user-dot" style="background-color: {{ user_colors[row.user_email] }};" title="{{ row.user_email }}"></span>{{ row.user_email }}</td><td>{{ row.clock_in_time }}</td><td>{{ row.clock_out_time or '' }}</td><td>{{ row.location_name }}</td></tr>
+  {% endfor %}
+  </tbody>
+  {% endif %}
+</table>
+{% else %}
+<p class="text-muted">No attendance records match these filters.</p>
+{% endif %}
+{# id="attendance-showing": the frozen site's in-browser
+   filter rewrites this line while a user is picked, since
+   the "Showing X of Y" count is the unfiltered total. #}
+<p class="text-muted mb-2" id="attendance-showing">
+  {% if total == 0 %}No records.
+  {% elif offset == 0 %}Showing {{ shown }} of {{ total }} records.
+  {% else %}Showing {{ offset + 1 }}–{{ offset + shown }} of {{ total }} records.{% endif %}
+</p>
+{% if load_more_url %}
+<a class="btn btn-outline-primary" href="{{ load_more_url }}">Load more</a>
+{% endif %}
+
+    {% endcall %}
+<script>
+  // "Use my location" shares the map's locate function when the
+  // map is on the page (it pans the map too); with no map it
+  // just fills the fields.
+  document.getElementById('use-location').addEventListener('click', function () {
+    if (typeof locateMe === 'function') { locateMe(); return; }
+    if (!navigator.geolocation) { alert('Geolocation is not supported by this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      document.getElementById('latitude').value = pos.coords.latitude;
+      document.getElementById('longitude').value = pos.coords.longitude;
+    });
+  });
+  // Known locations: picking a name from the datalist fills
+  // its most recent coordinates. Typing a new name leaves
+  // the coordinates alone.
+  var locationName = document.getElementById('location_name');
+  var knownList = document.getElementById('known-locations');
+  if (locationName && knownList) {
+    locationName.addEventListener('input', function () {
+      var options = knownList.querySelectorAll('option');
+      for (var i = 0; i < options.length; i++) {
+        if (options[i].value === locationName.value) {
+          document.getElementById('latitude').value = options[i].getAttribute('data-lat');
+          document.getElementById('longitude').value = options[i].getAttribute('data-lng');
+          return;
+        }
+      }
+    });
+  }
+  // Address search: one lookup fills the coordinates and the
+  // location name (the typed address), and pans the map when
+  // it is on the page.
+  var addressSearch = document.getElementById('address-search');
+  var addressBtn = document.getElementById('address-search-btn');
+  var addressStatus = document.getElementById('address-search-status');
+  function runAddressSearch() {
+    var q = addressSearch.value.trim();
+    if (!q) { addressStatus.textContent = 'Type an address to search.'; return; }
+    addressStatus.textContent = 'Searching…';
+    fetch('{{ url_for('attendance.geocode') }}?q=' + encodeURIComponent(q))
+      .then(function (resp) {
+        return resp.json().then(function (body) { return {ok: resp.ok, body: body}; });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          addressStatus.textContent = result.body.error || 'Address lookup failed.';
+          return;
+        }
+        document.getElementById('latitude').value = result.body.latitude;
+        document.getElementById('longitude').value = result.body.longitude;
+        locationName.value = q;
+        addressStatus.textContent = 'Found: ' + result.body.latitude + ', ' + result.body.longitude + '.';
+        if (typeof map !== 'undefined') { map.setView([result.body.latitude, result.body.longitude], 13); }
+      })
+      .catch(function () { addressStatus.textContent = 'Address lookup needs the live app — run it locally.'; });
+  }
+  addressBtn.addEventListener('click', runAddressSearch);
+  addressSearch.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); runAddressSearch(); }
+  });
+</script>
+{% endblock %}

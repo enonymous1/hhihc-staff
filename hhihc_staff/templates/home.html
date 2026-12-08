@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "components/cards.html" import widget_card %}
+{% block title %}Home — High Hopes Staff{% endblock %}
+{% block content %}
+<h1>Welcome to High Hopes Staff, {{ user.full_name }}!</h1>
+<p>Status: Logged in as {{ user.role.value }}</p>
+<div class="row">
+  {# The Users page is Admin-only, so only Admins get that card's
+     link — anyone else would land on a 403. #}
+  {{ widget_card("Users visible", users, "bi-people", "primary", url_for('users.users') if user.role.value == 'Admin' else none) }}
+  {{ widget_card("Attendance records", attendance_records, "bi-clock", "success", url_for('attendance.attendance')) }}
+  {{ widget_card("Mileage entries pending", pending_mileage, "bi-car-front", "warning", url_for('mileage.mileage')) }}
+</div>
+<p>Use the sidebar for Attendance, Schedule, Mileage, Directory, HR & hiring, and Training. Shifts use generic town-level labels only — never client names or addresses.</p>
+{% endblock %}

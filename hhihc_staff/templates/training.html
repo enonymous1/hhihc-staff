@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "components/cards.html" import card %}
+{% block title %}Training — High Hopes Staff{% endblock %}
+{% block content %}
+<h1>Training</h1>
+<p>Sample courses and completion tracking for the concept demo. <strong>Sample data</strong> — fictional staff and due dates; no credential or client records.</p>
+{% call card("Courses") %}
+<table class="table"><thead><tr><th>Course</th><th>Audience</th><th>Next due</th></tr></thead>
+<tbody>{% for c in courses %}<tr><td>{{ c.title }}</td><td>{{ c.audience }}</td><td>{{ c.due.isoformat() }}</td></tr>{% endfor %}</tbody></table>
+{% endcall %}
+{% call card("Completion records (sample)") %}
+<table class="table"><thead><tr><th>Staff</th><th>Course</th><th>Due</th><th>Status</th></tr></thead>
+<tbody>{% for r in records %}<tr><td>{{ r.staff }}</td><td>{{ r.course }}</td><td>{{ r.due.isoformat() }}</td><td>{{ r.status }}</td></tr>{% endfor %}</tbody></table>
+{% endcall %}
+{% endblock %}

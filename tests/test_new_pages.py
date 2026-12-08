@@ -1,0 +1,359 @@
+"""Users, HR, and Training pages."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from conftest import login
+
+
+def test_mileage_and_directory_carry_frozen_filter_hooks(client):
+    """The mileage rows carry data-user-email and the filter
+    select / totals line have ids; the directory search input
+    has an id — the frozen site's in-browser scripts hook
+    these (see scripts/freeze.py). The live app filters
+    server-side and ignores them."""
+    login(client)
+    html = client.get("/mileage").get_data(as_text=True)
+    assert 'id="mileage-user-filter"' in html
+    assert 'id="mileage-totals"' in html
+    assert html.count('data-user-email="') == 6
+    html = client.get("/directory").get_data(as_text=True)
+    assert 'id="directory-search"' in html
+
+
+def test_users_page_admin_only(client):
+    login(client, "user@example.org")
+    assert client.get("/users").status_code == 403
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert "Staff Users" in html
+    assert "admin@example.org" in html
+
+
+def test_users_create_suspend_reactivate_and_reset(client):
+    login(client)
+    response = client.post(
+        "/users/add",
+        data={
+            "email": "newhire@example.org",
+            "full_name": "New Hire",
+            "department": "Operations",
+            "title": "Associate",
+            "role": "Direct Support",
+            "password": "Newpass123!",
+        },
+        follow_redirects=True,
+    )
+    assert "created" in response.get_data(as_text=True)
+    # Standard user cannot create users.
+    login(client, "user@example.org")
+    assert (
+        client.post(
+            "/users/add",
+            data={"email": "x@example.org", "full_name": "X", "password": "Newpass123!"},
+        ).status_code
+        == 403
+    )
+    login(client)
+    # Suspend, then login fails, then reactivate. Log out first:
+    # a logged-in admin visiting /login is redirected home.
+    client.post("/users/suspend", data={"email": "newhire@example.org"}, follow_redirects=True)
+    client.post("/logout")
+    assert (
+        client.post(
+            "/login", data={"email": "newhire@example.org", "password": "Newpass123!"}
+        ).status_code
+        == 401
+    )
+    login(client)
+    client.post("/users/reactivate", data={"email": "newhire@example.org"}, follow_redirects=True)
+    # Admin reset, then new password works.
+    client.post(
+        "/users/reset-password",
+        data={
+            "email": "newhire@example.org",
+            "new_password": "Resetpass123!",
+            "confirm_password": "Resetpass123!",
+        },
+        follow_redirects=True,
+    )
+    response = client.post(
+        "/login",
+        data={"email": "newhire@example.org", "password": "Resetpass123!"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+
+
+def test_user_color_saves_without_an_action_button(client):
+    """The color picker auto-submits on change now, so the
+    set-color endpoint must save when no action=save button
+    was pressed (its default), and Reset still clears it."""
+    import sqlite3
+
+    login(client)
+    response = client.post(
+        "/users/set-color",
+        data={"email": "jane.doe@example.org", "color": "#123456"},
+        follow_redirects=True,
+    )
+    assert "Color set for jane.doe@example.org" in response.get_data(as_text=True)
+    db_path = client.application.config["HHIHC_DB_PATH"]
+    conn = sqlite3.connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT color FROM users WHERE email = ?", ("jane.doe@example.org",)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row[0] == "#123456"
+    response = client.post(
+        "/users/set-color",
+        data={"email": "jane.doe@example.org", "action": "reset"},
+        follow_redirects=True,
+    )
+    assert "Color reset for jane.doe@example.org" in response.get_data(as_text=True)
+
+
+def test_admin_cannot_suspend_self(client):
+    login(client)
+    response = client.post(
+        "/users/suspend", data={"email": "admin@example.org"}, follow_redirects=True
+    )
+    assert "cannot suspend your own" in response.get_data(as_text=True).lower()
+    assert client.get("/").status_code == 200
+
+
+def test_users_page_has_modal_not_inline_forms(client):
+    """Add / Update / Reset live in one shared modal now: the
+    page has a + button in the All users header, an Edit button
+    per row, and the modal — and none of the three old cards."""
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert 'id="user-editor-modal"' in html
+    assert 'class="btn btn-sm btn-outline-secondary user-add"' in html
+    assert html.count('user-edit"') == 12
+    assert '<h3 class="card-title">Add user</h3>' not in html
+    assert '<h3 class="card-title">Update user</h3>' not in html
+    assert "Reset a user's password" not in html
+    assert 'id="user-reset-collapse"' in html
+    assert 'id="user-editor-password-wrap"' in html
+    # No per-row color Save button: picking a color submits
+    # at once, and Edit reads as an action, not a disabled
+    # grey button.
+    assert 'value="save"' not in html
+    assert 'type="color"' in html and 'onchange="this.form.submit()"' in html
+    assert html.count("btn-outline-primary user-edit") == 12
+
+
+def test_suspend_button_is_a_confirm_toggle(client):
+    """Suspend is no longer a direct submit: one toggle button
+    per row opens the status modal, which posts to the suspend
+    or reactivate endpoint. Both labels share the fixed-width
+    class so flipping status never shifts the row."""
+    from pathlib import Path
+
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert 'id="user-status-modal"' in html
+    assert 'id="user-status-form"' in html
+    assert 'id="user-status-email"' in html
+    assert 'data-suspend-url="/users/suspend"' in html
+    assert 'data-reactivate-url="/users/reactivate"' in html
+    assert html.count('user-status-toggle"') == 12
+    # All 15 seeded users are active, so every row shows the
+    # Suspend label; the Activate label is exercised by the
+    # browser check after a real suspend.
+    assert html.count(">Suspend</button>") == 12
+    assert ">Reactivate</button>" not in html
+    # No per-row direct-submit forms remain: the only
+    # action="/users/suspend" is the modal's own form, and
+    # reactivate reaches the page only as a data attribute.
+    assert html.count('action="/users/suspend"') == 1
+    assert 'action="/users/reactivate"' not in html
+    css = (
+        Path(__file__).resolve().parent.parent / "hhihc_staff" / "static" / "style.css"
+    ).read_text(encoding="utf-8")
+    status_rule = css.split(".user-status-btn {")[1].split("}")[0]
+    assert "min-width: 75px;" in status_rule
+
+
+def test_password_fields_have_unmask_toggles(client):
+    """Every password field in the user modal (add password, new
+    password, confirm) carries an eye toggle so a typed password
+    can be checked before submitting."""
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert html.count('class="btn btn-outline-secondary password-toggle"') == 3
+    assert html.count('<i class="bi bi-eye"></i>') == 3
+    assert "closest('.password-toggle')" in html
+    assert "bi-eye-slash" in html
+    for field_id in (
+        "user-editor-password",
+        "user-reset-password",
+        "user-reset-confirm",
+    ):
+        assert f'id="{field_id}"' in html
+
+
+def test_last_login_is_friendly_local_time(client):
+    """Stored UTC ISO -> 'Nov 30, 2026, 9:22 AM EST'; never
+    signed in -> 'Never'; garbage passes through."""
+    from hhihc_staff.helpers import format_last_login
+
+    assert format_last_login("2026-11-30T14:22:10+00:00") == "Nov 30, 2026, 9:22 AM EST"
+    assert format_last_login("2026-07-01T14:22:10+00:00") == "Jul 1, 2026, 10:22 AM EDT"
+    assert format_last_login(None) == "Never"
+    assert format_last_login("") == "Never"
+    assert format_last_login("garbage") == "garbage"
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert re.search(r"[A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} [AP]M E[SD]T", html)
+    assert 'title="20' in html  # raw UTC rides along on hover
+
+
+def test_hr_roster_pay_admin_only_and_job_crud(client):
+    login(client, "user@example.org")
+    html = client.get("/hr").get_data(as_text=True)
+    assert "Direct Support Professional" in html
+    assert "<th>Pay-cycle hours</th>" not in html
+    assert "user@example.org" in html
+    assert "admin@example.org" not in html
+    login(client)
+    html = client.get("/hr").get_data(as_text=True)
+    assert "<th>Pay-cycle hours</th>" in html
+    assert "Indeed Employer Dashboard" in html
+    client.post(
+        "/hr/job/add",
+        data={"title": "Test Role", "status": "open", "applications_count": "2"},
+        follow_redirects=True,
+    )
+    assert "Test Role" in client.get("/hr").get_data(as_text=True)
+
+
+def test_mileage_add_and_upload_are_header_modals(client):
+    """Add mileage (+) and Upload (upload icon) live on the
+    Your Recorded Mileage card; the two inline form cards
+    are gone. The filter form and the frozen filter hooks
+    are untouched, and the modals are for every user, not
+    just privileged ones."""
+    import io
+
+    login(client)
+    html = client.get("/mileage").get_data(as_text=True)
+    assert 'id="mileage-add-modal"' in html
+    assert 'id="mileage-upload-modal"' in html
+    assert html.count('mileage-add"') == 1
+    assert html.count('mileage-upload"') == 1
+    assert '<h3 class="card-title">Add mileage</h3>' not in html
+    assert '<h3 class="card-title">Upload from CSV / Excel</h3>' not in html
+    assert 'enctype="multipart/form-data"' in html
+    assert 'accept=".csv,.xlsx"' in html
+    assert 'id="mileage-user-filter"' in html
+    assert 'id="mileage-totals"' in html
+    assert html.count('data-user-email="') == 6
+    response = client.post(
+        "/mileage/add",
+        data={
+            "date": "2026-11-03",
+            "start_location": "Office",
+            "end_location": "Depot",
+            "miles": "12.5",
+            "purpose": "Test run",
+        },
+        follow_redirects=True,
+    )
+    assert "Mileage entry saved." in response.get_data(as_text=True)
+    assert "Test run" in client.get("/mileage").get_data(as_text=True)
+    csv_bytes = (
+        b"date,start_location,end_location,miles,purpose\n2026-11-04,Office,Depot,9.5,Upload test\n"
+    )
+    response = client.post(
+        "/mileage/upload",
+        data={"file": (io.BytesIO(csv_bytes), "test.csv")},
+        follow_redirects=True,
+        content_type="multipart/form-data",
+    )
+    assert "Uploaded 1 entries." in response.get_data(as_text=True)
+    assert "Upload test" in client.get("/mileage").get_data(as_text=True)
+    # Standard users get the modals too.
+    login(client, "user@example.org")
+    html = client.get("/mileage").get_data(as_text=True)
+    assert 'id="mileage-add-modal"' in html
+    assert 'id="mileage-upload-modal"' in html
+
+
+def test_hr_job_add_edit_delete_are_modals(client):
+    """Add a job (+) and Edit/Delete per row are modals now;
+    the two inline form cards are gone, and the row no
+    longer asks for a typed Job ID. No route changed."""
+    login(client)
+    html = client.get("/hr").get_data(as_text=True)
+    for modal in ("job-add-modal", "job-edit-modal", "job-delete-modal"):
+        assert f'id="{modal}"' in html
+    assert html.count('job-edit"') == 3
+    assert html.count('job-delete"') == 3
+    assert html.count('job-add"') == 1
+    assert '<h3 class="card-title">Add a job description</h3>' not in html
+    assert '<h3 class="card-title">Update a posting</h3>' not in html
+    assert 'action="/hr/job/update/' not in html
+    assert 'action="/hr/job/delete/' not in html
+    assert html.count('action="/hr/job/add"') == 1
+    response = client.post(
+        "/hr/job/update/1",
+        data={"status": "closed", "posting_url": "", "applications_count": "5"},
+        follow_redirects=True,
+    )
+    assert "Job posting updated." in response.get_data(as_text=True)
+    assert ">closed<" in client.get("/hr").get_data(as_text=True)
+    response = client.post("/hr/job/delete/2", follow_redirects=True)
+    assert "Job posting deleted." in response.get_data(as_text=True)
+    assert "Delivery Driver" not in client.get("/hr").get_data(as_text=True)
+    login(client, "user@example.org")
+    html = client.get("/hr").get_data(as_text=True)
+    assert 'id="job-add-modal"' not in html
+    assert html.count('job-edit"') == 0
+    assert html.count('job-delete"') == 0
+
+
+def _template(name):
+    return (Path(__file__).resolve().parent.parent / "hhihc_staff" / "templates" / name).read_text(
+        encoding="utf-8"
+    )
+
+
+def test_tables_sort_by_default(client):
+    """Every data table sorts by clicking a column header
+    (static/sort.js, loaded in base.html), unless the table
+    or the header carries data-no-sort. The two tables that
+    must not sort: attendance records (already sorts
+    server-side through its Sort dropdown) and the schedule
+    month grid (a calendar). Button and color-picker columns
+    never sort, and Last login sorts on the raw ISO time."""
+    repo_root = Path(__file__).resolve().parent.parent
+    base = (repo_root / "hhihc_staff" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "sort.js" in base
+    sorter = (repo_root / "hhihc_staff" / "static" / "sort.js").read_text(encoding="utf-8")
+    assert "data-no-sort" in sorter
+    assert "aria-sort" in sorter
+    css = (repo_root / "hhihc_staff" / "static" / "style.css").read_text(encoding="utf-8")
+    assert "th.sortable" in css
+
+    assert 'class="table table-striped table-hover" data-no-sort' in _template("attendance.html")
+    assert 'class="table table-bordered month-grid" data-no-sort' in _template("schedule.html")
+    # The schedule list view is a list, so it stays sortable.
+    assert _template("schedule.html").count('class="table table-striped table-hover"') == 1
+
+    users = _template("users.html")
+    assert "<th data-no-sort>Color</th>" in users
+    assert "<th data-no-sort></th>" in users
+    login(client)
+    html = client.get("/users").get_data(as_text=True)
+    assert html.count('data-sort="20') == 12
+
+    assert "<th data-no-sort></th>" in _template("directory.html")
+    assert "<th data-no-sort></th>" in _template("hr.html")
+    # Mileage has no action column: every header sorts.
+    assert "data-no-sort" not in _template("mileage.html")

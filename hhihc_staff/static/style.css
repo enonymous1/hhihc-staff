@@ -1,0 +1,310 @@
+/* hhihc-staff overrides on top of AdminLTE 4 + Bootstrap 5.3.
+   All vendor CSS/JS is vendored under static/vendor/ (AdminLTE 4.10.0,
+   Bootstrap 5.3.8, Bootstrap Icons 1.11.3, all MIT) — no CDN is needed
+   for the shell, so the Pages freeze works offline. Leaflet map on Attendance still uses its CDN.
+   Theme: Bootstrap's data-bs-theme on <html>, set before the
+   stylesheets load from localStorage key hhihc-theme (unchanged from
+   v3.0.1) or prefers-color-scheme. No hardcoded page colors here;
+   Bootstrap/AdminLTE variables follow data-bs-theme. */
+
+/* Templates wrap inputs in <label>Text <input></label>; keep that
+   stacked layout, full-width controls, and a gap between fields. */
+form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+/* Forms that are a single button (logout in the header, row deletes)
+   must not stretch: they carry no label, so this only affects the
+   multi-field forms above when they wrap. */
+form.d-inline {
+  margin-bottom: 0;
+}
+
+/* Stacked cards need a gap: AdminLTE explicitly sets
+   `.card { margin-bottom: 0 }`, so without this the cards on every
+   sub-page touch each other edge to edge. style.css loads after
+   adminlte.min.css, so this wins. */
+.card {
+  margin-bottom: 1rem;
+}
+
+/* Wide tables inside cards: scroll horizontally instead of breaking
+   the card on narrow screens. */
+.card-body {
+  overflow-x: auto;
+}
+
+/* AdminLTE puts a clearfix ::after on .card-body; inside a flex
+   body the pseudo-element becomes a flex item, and in a
+   space-between body it eats one gap's share at the bottom
+   (measured 41px of dead space below the clock card's
+   buttons — the same trap as .card-header::after on the
+   schedule nav, fixed the same way). Nothing in this app
+   floats inside a card body, so the clearfix is dropped
+   on flex bodies only. */
+.card-body.d-flex::after {
+  content: none;
+}
+
+.card-body table {
+  margin-bottom: 0;
+}
+
+main h1 {
+  margin-bottom: 1rem;
+}
+
+/* The Leaflet map div keeps its explicit height from the template. */
+#map {
+  z-index: 0;
+}
+
+/* Schedule kanban (week / 2 weeks): seven day-cards across,
+   wrapping to a second row for the fortnight. Seven across is
+   the point of the board, so it holds down to a narrow screen
+   (the sidebar takes ~230px; at 1280px wide the cards are
+   ~140px each and the emails just fit) and only wraps below
+   that (4, then 2, then 1 across). */
+.schedule-kanban {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1rem;
+}
+@media (max-width: 900px) {
+  .schedule-kanban {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .schedule-kanban {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .schedule-kanban {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Day-cards sit inside the outer week card: they must not add
+   their own bottom margin, the grid gap handles spacing. */
+.schedule-kanban .day-card {
+  margin-bottom: 0;
+}
+/* Filter chips: an unchecked outline-secondary label uses
+   Bootstrap's raw secondary grey, which is unreadable on a
+   dark card — use the theme's secondary text color instead.
+   Checked chips keep their filled state, and hover keeps
+   Bootstrap's white-on-grey, so both are excluded. The Clear
+   link gets the same treatment. */
+#schedule-filters .btn-check:not(:checked) + label.btn-outline-secondary:not(:hover),
+#schedule-filters a.btn-outline-secondary:not(:hover) {
+  color: var(--bs-secondary-color);
+}
+/* Names wrap between words, never mid-word: "System
+   Administrato r" was the same unreadable break the bare
+   emails had. A long surname takes its own line instead. */
+.day-card .event-name {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* Month-grid calendar: equal-width day columns, cells aligned
+   to the top so event badges stack from the day number down. */
+.month-grid th,
+.month-grid td {
+  width: 14.285%;
+  vertical-align: top;
+}
+
+/* Day-group headers in the attendance records table: a
+   shaded band (Bootstrap's tertiary background, so it
+   follows the light/dark theme) separating one day's rows
+   from the next. The selector is specific enough to beat
+   the table-striped rule, which would otherwise paint the
+   header row — the first row of each day's tbody — with
+   the stripe color; style.css loads after Bootstrap, so
+   the tie breaks our way. */
+/* Sortable table headers (static/sort.js): every data table
+   sorts by clicking a header, unless the table or the header
+   carries data-no-sort. */
+th.sortable {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+th.sortable:hover {
+  text-decoration: underline;
+}
+
+.sort-indicator {
+  font-size: 0.8em;
+}
+
+.table tbody tr.day-group-header th {
+  background-color: var(--bs-tertiary-bg);
+}
+
+/* Schedule content-card header with prev/next: a three
+   column grid — Previous left, title truly centred, Next
+   right — so the title never sits off-centre when the two
+   link labels differ in width. The ::after rule matters:
+   AdminLTE's .card-header::after clearfix becomes a grid
+   item in a grid container and would open an empty second
+   row (the same clearfix parked the attendance "i" button
+   mid-header in v3.5.4); content: none keeps it from being
+   generated at all. */
+.card-header-schedule-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.card-header-schedule-nav::after {
+  content: none;
+}
+.card-header-schedule-nav .card-title {
+  margin-bottom: 0;
+}
+/* The centre cell holds prev + picker + next as one group;
+   the grid's 1fr columns on either side centre it, and the
+   actions (Export/Print) sit at the right. On a narrow
+   screen the header stacks: the group on top, the actions
+   centred below it. */
+.card-header-schedule-nav .schedule-nav-centre {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-self: center;
+}
+.card-header-schedule-nav .schedule-header-actions {
+  justify-self: end;
+  display: flex;
+  gap: 0.5rem;
+}
+/* The content card's title IS the date picker (a date input
+   in week/list views, a month input in month view). The
+   centre column is auto-sized, so cap the picker or a wide
+   date field stretches the header. This rule must sit BEFORE
+   the mobile block below: same specificity, so the later
+   rule wins, and the mobile 148px cap would lose to it. */
+.card-header-schedule-nav input[name="week_start"] {
+  max-width: 170px;
+}
+@media (max-width: 767.98px) {
+  .card-header-schedule-nav {
+    grid-template-columns: 1fr;
+    row-gap: 0.5rem;
+  }
+  .card-header-schedule-nav .schedule-nav-spacer {
+    display: none;
+  }
+  .card-header-schedule-nav .schedule-header-actions {
+    justify-self: center;
+  }
+  /* The centre group must fit the ~316px content box: a
+     1fr track is minmax(auto, 1fr) and will not shrink
+     below the group's min-content, so an over-wide group
+     overflows the track and parks off-centre (measured
+     10px right at 390px). Trim the gaps and the picker
+     until the group fits, then the track sizes to the
+     container and the group truly centres. */
+  .card-header-schedule-nav .schedule-nav-centre {
+    gap: 0.25rem;
+  }
+  .card-header-schedule-nav input[name="week_start"] {
+    max-width: 148px;
+  }
+}
+/* Clickable schedule events (live editor): the pill, badge,
+   or table row that opens the editor for that event. */
+.event-open {
+  cursor: pointer;
+}
+
+/* The schedule content region while a filter refresh is in
+   flight: dimmed briefly so a slow fetch reads as working,
+   not stuck. */
+.schedule-loading {
+  opacity: 0.55;
+}
+
+/* Per-user color dot: same color as the user's map pin
+   (attendance table and map legend). */
+.user-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+}
+
+/* Suspend/Activate toggle: both labels share one width so
+   flipping a user's status never shifts the row. 75px is the
+   measured width of the wider label ("Suspend", 74.8px;
+   "Activate" is 70.3px) at btn-sm size. min-width, not width:
+   if a font renders a pixel wider, the button grows instead
+   of clipping. */
+.user-status-btn {
+  min-width: 75px;
+}
+
+/* Printing the schedule: hide the app chrome and the filters,
+   print black on white. Dark-mode light text would vanish on
+   paper when backgrounds are not printed, and badge pills
+   (white text on a color) would too, so everything prints as
+   black text on transparent. Day-cards and month rows must not
+   split across pages. */
+@media print {
+  .app-header,
+  .app-sidebar,
+  .app-footer,
+  .no-print {
+    display: none !important;
+  }
+  .app-main,
+  .app-content,
+  .app-content .container-fluid {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body,
+  .card,
+  .card-header,
+  .card-body,
+  .table,
+  .table td,
+  .table th,
+  .badge,
+  .text-muted {
+    background: transparent !important;
+    color: #000 !important;
+  }
+  .badge {
+    border: 1px solid #999 !important;
+  }
+  .day-card,
+  .month-grid tr {
+    break-inside: avoid;
+  }
+}
+
+/* High Hopes brand teal/blue (from hhihc-redesign brochure palette),
+   both themes. Accent #0b5a4a / blue #005f9e light; #7fd1b9 / #7cc4ff dark. */
+:root, [data-bs-theme="light"] {
+  --hhihc-accent: #0b5a4a; --hhihc-blue: #005f9e;
+  --bs-primary: #0b5a4a; --bs-primary-rgb: 11, 90, 74;
+  --bs-link-color: #005f9e; --bs-link-hover-color: #0b5a4a;
+}
+[data-bs-theme="dark"] {
+  --hhihc-accent: #7fd1b9; --hhihc-blue: #7cc4ff;
+  --bs-primary: #146c57; --bs-primary-rgb: 20, 108, 87;
+  --bs-link-color: #7cc4ff; --bs-link-hover-color: #7fd1b9;
+}
+.btn-primary { --bs-btn-bg: #0b5a4a; --bs-btn-border-color: #0b5a4a; --bs-btn-hover-bg: #084a3d; --bs-btn-hover-border-color: #084a3d; --bs-btn-active-bg: #063d32; }
+[data-bs-theme="dark"] .btn-primary { --bs-btn-bg: #146c57; --bs-btn-border-color: #146c57; }
+.sidebar-brand, .brand-link { color: var(--hhihc-accent); }
+.sidebar-menu .nav-link.active { background-color: var(--hhihc-accent) !important; color: #fff !important; }
+[data-bs-theme="dark"] .sidebar-menu .nav-link.active { color: #101a1e !important; }
+.app-header { border-bottom: 3px solid var(--hhihc-blue); }

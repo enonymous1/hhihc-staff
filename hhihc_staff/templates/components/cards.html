@@ -1,0 +1,80 @@
+{# Reusable AdminLTE cards. Import with:
+   {% from "components/cards.html" import card, widget_card %}
+   card() is a caller macro: {% call card("Title") %}...{% endcall %}
+   widget_card() is an AdminLTE small-box for a single metric.
+   card() takes optional extras: cls (extra classes on the
+   card, e.g. "h-100" for equal-height cards in a row),
+   body_cls (extra classes on the card body, e.g. a flex
+   column that spreads the body's rows down a tall card),
+   info_modal (the id of a Bootstrap modal opened by an "i"
+   button at the right of the header, e.g. a map key), and
+   nav_prev_url / nav_next_url (the schedule's prev/next
+   links, rendered with the title as one centred group —
+   the two are never combined with info_modal on one
+   card), and title_html (raw HTML for the centre of a nav
+   header, e.g. the schedule's date picker — the title
+   text is the fallback when it is absent, so the card
+   still has a name without it), and header_actions_html
+   (raw HTML for the right of a nav header, e.g. the
+   schedule's Export/Print on a nav header, or the Users
+   card's Add button on a plain header — never combined
+   with info_modal on one card). The nav anchor markup
+   is load-bearing: the
+   freeze's link rewrite matches this exact <a> shape,
+   so keep class and label text as they are. #}
+{% macro card(title, cls="", body_cls="", info_modal=None, nav_prev_url=None, nav_next_url=None, title_html=None, header_actions_html=None) %}
+<div class="card {{ cls }}">
+  <div class="card-header{% if (info_modal or header_actions_html) and not nav_prev_url %} d-flex justify-content-between align-items-center{% endif %}{% if nav_prev_url %} card-header-schedule-nav{% endif %}">
+    {% if nav_prev_url %}
+    <div class="schedule-nav-spacer"></div>
+    <div class="schedule-nav-centre">
+      <a class="btn btn-link schedule-nav" href="{{ nav_prev_url }}">‹ Previous</a>
+      <h3 class="card-title mb-0">{% if title_html %}{{ title_html|safe }}{% else %}{{ title }}{% endif %}</h3>
+      {% if nav_next_url %}
+      <a class="btn btn-link schedule-nav" href="{{ nav_next_url }}">Next ›</a>
+      {% endif %}
+    </div>
+    <div class="schedule-header-actions">{% if header_actions_html %}{{ header_actions_html|safe }}{% endif %}</div>
+    {% else %}
+    <h3 class="card-title{% if info_modal or header_actions_html %} mb-0{% endif %}">{% if title_html %}{{ title_html|safe }}{% else %}{{ title }}{% endif %}</h3>
+    {% if info_modal %}
+    {# ms-auto, not justify-content-between alone: AdminLTE's
+       .card-header::after clearfix is a zero-width flex item,
+       so space-between parks this button mid-header. The auto
+       margin pushes it flush right instead. #}
+    <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-bs-toggle="modal" data-bs-target="#{{ info_modal }}" aria-label="About this card"><i class="bi bi-info-circle"></i></button>
+    {% endif %}
+    {% if header_actions_html %}
+    {# Same ms-auto rule as the info button above: the wrapper
+       carries the auto margin, so the actions sit flush right
+       instead of mid-header. #}
+    <div class="ms-auto">{{ header_actions_html|safe }}</div>
+    {% endif %}
+    {% endif %}
+  </div>
+  <div class="card-body {{ body_cls }}">
+    {# No whitespace between caller() and this </div>: a
+       trailing whitespace text node becomes a zero-height
+       anonymous flex item, and in a space-between body it
+       eats one gap's share at the bottom (measured 41px
+       of dead space below the clock card's buttons). #}
+    {{ caller() }}</div>
+</div>
+{% endmacro %}
+
+{% macro widget_card(title, value, icon="bi-speedometer2", color="info", url=none) %}
+<div class="col-lg-3 col-6">
+  <div class="small-box text-bg-{{ color }}">
+    <div class="inner">
+      <h3>{{ value }}</h3>
+      <p>{{ title }}</p>
+    </div>
+    <div class="small-box-icon">
+      <i class="bi {{ icon }}"></i>
+    </div>
+    {% if url %}
+    <a href="{{ url }}" class="small-box-footer">More info <i class="bi bi-arrow-right-circle"></i></a>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
